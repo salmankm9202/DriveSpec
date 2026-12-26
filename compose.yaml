@@ -1,0 +1,21 @@
+services:
+  analytics:
+    image: python:3.12-slim
+    user: "65534:65534"
+    environment:
+      ANALYZER_HOST: 0.0.0.0
+    volumes:
+      - ./analyzer.py:/analyzer.py:ro
+    command: ["python", "-B", "/analyzer.py"]
+  api:
+    build: .
+    depends_on: [analytics]
+    environment:
+      ANALYZER_URL: http://analytics:8091
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "127.0.0.1:5080:8080"
+    volumes:
+      - reports:/data
+volumes:
+  reports:

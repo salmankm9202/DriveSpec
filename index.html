@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DriveSpec | Speed tracking</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1250px;background:#eef2f6;color:#142538;font:15px system-ui;padding:3vw}
+header,nav,section{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:30px}strong{font-size:25px;letter-spacing:-1px}i{color:#1461ee}
+small,label{color:#506681;font-size:13px}h1{font-size:27px;letter-spacing:-1px;overflow-wrap:anywhere;margin:0}h2{font-size:17px;margin:0 0 16px}
+main{display:grid;grid-template-columns:285px minmax(0,1fr);gap:20px}
+article,form{padding:22px;border-radius:14px;background:white;border:1px solid #dde5ee;margin-bottom:15px}
+input,button,a{font:inherit;border:1px solid #cbd7e3;background:white;padding:10px;border-radius:7px;color:inherit;text-decoration:none;cursor:pointer}
+input{display:block;width:100%;margin:6px 0 14px;cursor:text}input[type=file]{font-size:12px;cursor:pointer}
+button:hover,a:hover{border-color:#1461ee}form button{background:#155ee5;color:white;border:none;width:100%;font-weight:bold;margin-top:12px;padding:13px}
+#list button{width:100%;margin:4px 0;text-align:left;overflow-wrap:anywhere}#list{max-height:360px;overflow:auto}
+b{display:block;font-size:24px;margin-top:5px}section{margin:24px 0;padding:18px 0;border-block:1px solid #e0e8ef}
+.FAIL,#error{color:#ba3c24}.PASS{color:#008467}#error{overflow-wrap:anywhere}
+canvas{width:100%;height:290px;display:block}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:10px 4px;border-bottom:1px solid #e4ebf3}th{font-size:13px;color:#506681}
+#empty{padding:40px 0}#report small{line-height:2}#history{margin:0}
+@media(max-width:780px){main{display:flex;flex-direction:column}aside{display:contents}#history{order:3}article,form{padding:15px;margin:0 0 10px}section div{width:45%}td{font-size:13px}canvas{height:230px}}
+</style>
+<header><strong><i>◩</i> DriveSpec</strong><small>Vehicle validation &nbsp; / &nbsp; Speed tracking</small><a href="/sample.csv">Download test data ↓</a></header>
+<main>
+<aside>
+<form>
+<h2>New validation run</h2>
+<label>Run name<input id="name" required maxlength="80" value="Cruise control · Bench 01"></label>
+<label>Tolerance (km/h)<input id="tol" type="number" step="0.1" min="0.1" max="100" value="3" required></label>
+<label>Minimum duration (ms)<input id="hold" type="number" min="1" max="60000" value="800" required></label>
+<label>Optional CSV trace<input id="file" type="file" accept=".csv"></label>
+<small>Leave blank to use the synthetic drive.</small>
+<button>Run validation →</button>
+<div id="error" role="alert"></div>
+</form>
+<article id="history"><h2>Recent runs</h2><div id="list"></div></article>
+</aside>
+<div>
+<article id="empty"><h1>Test speed tracking</h1><p>Run the sample to find sustained differences between commanded and measured speed.</p></article>
+<article id="report" hidden>
+<nav><h1 id="title"></h1><a id="export">JSON report ↓</a></nav>
+<small id="meta"></small>
+<section id="stats"></section>
+<nav><h2>Speed over time</h2><small><i>●</i> Measured &nbsp; ┄ Target &nbsp; <span class="FAIL">▥ Failure</span></small></nav>
+<canvas aria-label="Measured and target speeds in km/h over time in seconds"></canvas>
+<small id="reading">Move across the trace to inspect samples.</small>
+<h2 style="margin-top:26px">Sustained deviations</h2>
+<table><thead><tr><th>Start</th><th>End</th><th>Duration</th><th>Peak error</th></tr></thead><tbody></tbody></table>
+<p id="pass">No sustained deviations under these settings.</p>
+</article>
+<small>Analysis uses elapsed time between samples. Results describe this trace only.</small>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+const chart=$('canvas')
+let current,sequence=0
+async function api(path,options){
+  const response=await fetch(path,options)
+  const data=await response.json().catch(()=>null)
+  if(!response.ok)throw Error(data?.error||data?.detail||'Request failed ('+response.status+')')
+  return data
+}
+function fail(err){$('#error').textContent=err.message}
+async function historyList(){
+  const runs=await api('/api/runs')
+  $('#list').replaceChildren()
+  for(const run of runs){
+    const button=document.createElement('button')
+    button.textContent='#'+run.id+' · '+run.verdict+' · '+run.name
+    button.onclick=()=>show(run.id).catch(fail)
+    $('#list').append(button)
+  }
+  if(!runs.length)$('#list').textContent='No saved runs yet.'
+  return runs
+}
+async function show(id){
+  const ticket=++sequence
+  const report=await api('/api/runs/'+id)
+  if(ticket!==sequence)return
+  current=report.result
+  $('#empty').hidden=true
+  $('#report').hidden=false
+  $('#title').textContent=report.name
+  $('#export').href='/api/runs/'+id+'?download=true'
+  $('#meta').textContent='#'+id+' · ±'+report.tolerance+' km/h for '+report.holdMs+' ms · '+new Date(report.created).toLocaleString()
+  $('#stats').replaceChildren()
+  for(const [title,value] of [['Verdict',current.verdict],['RMSE',current.rmse.toFixed(2)+' km/h'],['Failures',current.events.length],['Duration',current.durationMs/1000+' s']]){
+    const div=document.createElement('div')
+    const label=document.createElement('small'),n=document.createElement('b')
+    label.textContent=title;n.textContent=value
+    if(title==='Verdict')n.className=value
+    div.append(label,n);$('#stats').append(div)
+  }
+  $('tbody').replaceChildren()
+  for(const e of current.events){
+    const row=$('tbody').insertRow()
+    for(const value of [e.startMs/1000+' s',e.endMs/1000+' s',e.endMs-e.startMs+' ms',e.peakKmh+' km/h'])
+      row.insertCell().textContent=value
+  }
+  $('#pass').hidden=!!current.events.length
+  $('#reading').textContent='Move across the trace to inspect samples.'
+  draw()
+}
+function draw(){
+  if(!current)return
+  const w=chart.clientWidth,h=chart.clientHeight,d=devicePixelRatio
+  chart.width=w*d;chart.height=h*d
+  const c=chart.getContext('2d'),rows=current.samples
+  c.scale(d,d)
+  const first=rows[0][0],span=current.durationMs
+  const max=Math.ceil(Math.max(1,...rows.map(r=>Math.max(r[1],r[2])))/20)*20
+  const x=t=>34+(t-first)/span*(w-66),y=v=>h-34-v/max*(h-56)
+  c.font='11px monospace'
+  for(let i=0;i<=4;i++){
+    const v=i*max/4,t=first+span*i/4
+    c.fillStyle='#dfe7ef';c.fillRect(34,y(v),w-66,1)
+    c.fillStyle='#516783';c.fillText(v,3,y(v)+3)
+    c.fillText(+(t/1000).toFixed(2)+'s',x(t)-10,h-10)
+  }
+  c.fillStyle='#ff633324'
+  for(const e of current.events)c.fillRect(x(e.startMs),22,Math.max(1,x(e.endMs)-x(e.startMs)),h-56)
+  for(const k of [2,1]){
+    c.beginPath();c.strokeStyle=k===2?'#1461ee':'#273749'
+    c.lineWidth=k===2?2.5:1.5;c.setLineDash(k===2?[]:[5,4])
+    for(const row of rows)c.lineTo(x(row[0]),y(row[k]))
+    c.stroke()
+  }
+  chart.onpointermove=e=>{
+    const [t,a,b]=rows.reduce((p,r)=>Math.abs(x(r[0])-e.offsetX)<Math.abs(x(p[0])-e.offsetX)?r:p)
+    $('#reading').textContent=t/1000+' s · Target '+a+' · Measured '+b+' km/h'
+  }
+}
+window.onresize=draw
+$('form').onsubmit=async event=>{
+  event.preventDefault()
+  $('#error').textContent=''
+  $('form button').disabled=true
+  try{
+    const file=$('#file').files[0]
+    if(file?.size>1000000)throw Error('CSV exceeds 1 MB.')
+    const trace=file?await file.text():await (await fetch('/sample.csv')).text()
+    const body=JSON.stringify({name:$('#name').value.trim(),tolerance:+$('#tol').value,holdMs:+$('#hold').value,trace})
+    const {id}=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body})
+    await historyList();await show(id)
+  }catch(err){fail(err)}finally{$('form button').disabled=false}
+}
+historyList().then(runs=>runs.length?show(runs[0].id):null).catch(fail)
+</script>
+</html>
