@@ -1,5 +1,20 @@
 # DriveSpec
 
+[Open the interactive demo](https://salmankm9202.github.io/DriveSpec.html) · [Frontend source](app.ts) · [Portfolio](https://salmankm9202.github.io/)
+
+## Angular 22 and TypeScript workspace
+
+Switch from speed to absolute error, inspect samples by clicking the SVG trace and jump to each failure from the table. Export a CSV of failure intervals or download the full JSON report. The hosted demo uses three precomputed synthetic reports. Start the local API at the root URL for custom CSV analysis and SQLite persistence.
+
+The compiled interface is included for immediate use. To change the UI, edit `app.ts` and `styles.css`, then rebuild with Node.js 24 and npm.
+
+```sh
+npm ci
+npm run build
+```
+
+The build embeds dependencies and the sample data into `index.html`. This keeps the interface usable offline. Angular templates are compiled at runtime via @angular/compiler for this demo.
+
 **Automotive speed-tracking validation with ASP.NET Core, Python and SQLite.**
 
 A test engineer needs to know whether a controller followed its commanded speed. DriveSpec compares timestamped signals, separates brief excursions from sustained failures, and saves a reproducible report for each test configuration.
@@ -8,7 +23,7 @@ A test engineer needs to know whether a controller followed its commanded speed.
 
 ## Run the demo
 
-With Docker Compose, run `docker compose up --build` from the project directory. Open [localhost:5080](http://localhost:5080) and select **Run validation**. The included synthetic trace needs no upload. Reports persist in the reports volume across restarts.
+With Docker Compose, run `docker compose up --build` from the project directory. Open [localhost:5080](http://localhost:5080) and select **Run analysis**. The included synthetic trace needs no upload. Reports persist in the reports volume across restarts.
 
 | Tolerance | Minimum duration | Expected result |
 | --- | --- | --- |
@@ -41,7 +56,7 @@ flowchart LR
 
 - **Program.cs** validates settings, calls the internal service with an eight-second timeout and stores complete reports. A unique fingerprint of the serialized request prevents concurrent duplicate writes.
 - **analyzer.py** validates CSV, calculates time-weighted root mean square error and groups continuous excursions. No third-party Python packages required.
-- **index.html** renders the target and actual signals with Canvas, shows failure intervals and reads history from the API.
+- **index.html** renders the target and actual signals with SVG, shows failure intervals and reads history from the API.
 
 ## API example
 
